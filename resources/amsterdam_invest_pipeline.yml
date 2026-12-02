@@ -1,0 +1,83 @@
+resources:
+  pipelines:
+    amsterdam_invest_bronze:
+      name: amsterdam-invest-bronze-${bundle.target}
+      catalog: ${var.catalog}
+      target: ${var.bronze_schema}
+      serverless: true
+      root_path: ../src
+      libraries:
+        - file:
+            path: ../notebooks/pipelines/bronze_pipeline.py
+
+    amsterdam_invest_silver:
+      name: amsterdam-invest-silver-${bundle.target}
+      catalog: ${var.catalog}
+      target: ${var.silver_schema}
+      serverless: true
+      root_path: ../src
+      libraries:
+        - file:
+            path: ../notebooks/pipelines/silver_pipeline.py
+
+    amsterdam_invest_gold:
+      name: amsterdam-invest-gold-${bundle.target}
+      catalog: ${var.catalog}
+      target: ${var.gold_schema}
+      serverless: true
+      root_path: ../src
+      libraries:
+        - file:
+            path: ../notebooks/pipelines/gold_pipeline.py
+
+  jobs:
+    amsterdam_invest_medallion_job:
+      name: amsterdam-invest-medallion-${bundle.target}
+      tasks:
+        - task_key: run_bronze
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.amsterdam_invest_bronze.id}
+        - task_key: run_silver
+          depends_on:
+            - task_key: run_bronze
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.amsterdam_invest_silver.id}
+        - task_key: run_gold
+          depends_on:
+            - task_key: run_silver
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.amsterdam_invest_gold.id}
+        - task_key: export_gold_parquet
+          depends_on:
+            - task_key: run_gold
+          spark_python_task:
+            python_file: ../notebooks/export_gold_parquet.py
+            parameters:
+              - "--catalog"
+              - "${var.catalog}"
+              - "--schema"
+              - "${var.gold_schema}"
+              - "--output-dir"
+              - "${var.parquet_output_dir}"
+          environment_key: default
+      environments:
+        - environment_key: default
+          spec:
+            client: "1"
+
+variables:
+  catalog:
+    description: Unity Catalog catalog name
+    default: amsterdam_invest
+  bronze_schema:
+    description: Schema for Bronze layer tables
+    default: bronze
+  silver_schema:
+    description: Schema for Silver layer tables
+    default: silver
+  gold_schema:
+    description: Schema for Gold layer tables
+    default: gold
+  parquet_output_dir:
+    description: Unity Catalog Volume path for exported Gold Parquet files
+    default: /Volumes/amsterdam_invest/landing/raw_files/output
